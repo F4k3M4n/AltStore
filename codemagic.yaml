@@ -1,0 +1,50 @@
+workflows:
+  altstore-build:
+    name: Build AltStore patched
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+    scripts:
+      - name: Checkout submodules
+        script: |
+          git submodule update --init --recursive
+      - name: Select latest Xcode
+        script: |
+          ls /Applications | grep -E '^Xcode.*\.app$' || true
+          LATEST=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1)
+          echo "Using $LATEST"
+          sudo xcode-select -s "$LATEST/Contents/Developer"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version || true
+      - name: Build AltStore (unsigned)
+        script: |
+          set -euo pipefail
+          WORKSPACE=$(find . -maxdepth 2 -name "*.xcworkspace" | head -1)
+          PROJECT=$(find . -maxdepth 2 -name "*.xcodeproj" | head -1)
+          echo "Workspace: $WORKSPACE"
+          echo "Project: $PROJECT"
+          if [ -n "$WORKSPACE" ]; then
+            xcodebuild -list -workspace "$WORKSPACE"
+            xcodebuild build -workspace "$WORKSPACE" -scheme AltStore -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$PWD/build/DerivedData" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" | tee build.log
+          else
+            xcodebuild -list -project "$PROJECT"
+            xcodebuild build -project "$PROJECT" -scheme AltStore -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$PWD/build/DerivedData" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" | tee build.log
+          fi
+      - name: Package .ipa
+        script: |
+          set -euo pipefail
+          APP_PATH=$(find build/DerivedData/Build/Products -type d -name "*.app" | head -1)
+          if [ -z "$APP_PATH" ]; then
+            echo "No .app found"
+            find build -maxdepth 5 | head -100
+            exit 1
+          fi
+          rm -rf Payload AltStore.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qry AltStore.ipa Payload
+          ls -lh AltStore.ipa
+          shasum -a 256 AltStore.ipa
+    artifacts:
+      - AltStore.ipa
