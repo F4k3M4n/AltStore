@@ -26,10 +26,10 @@ workflows:
           echo "Project: $PROJECT"
           if [ -n "$WORKSPACE" ]; then
             xcodebuild -list -workspace "$WORKSPACE"
-            xcodebuild build -workspace "$WORKSPACE" -scheme AltStore -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$PWD/build/DerivedData" IPHONEOS_DEPLOYMENT_TARGET=15.0 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" | tee build.log
+            xcodebuild build -workspace "$WORKSPACE" -scheme AltStore -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$PWD/build/DerivedData" IPHONEOS_DEPLOYMENT_TARGET=15.0 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" > build.log 2>&1 || { grep -E 'error:|BUILD FAILED|The following build commands failed|SwiftCompile|CompileSwift' build.log | head -200; exit 65; }
           else
             xcodebuild -list -project "$PROJECT"
-            xcodebuild build -project "$PROJECT" -scheme AltStore -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$PWD/build/DerivedData" IPHONEOS_DEPLOYMENT_TARGET=15.0 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" | tee build.log
+            xcodebuild build -project "$PROJECT" -scheme AltStore -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$PWD/build/DerivedData" IPHONEOS_DEPLOYMENT_TARGET=15.0 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" > build.log 2>&1 || { grep -E 'error:|BUILD FAILED|The following build commands failed|SwiftCompile|CompileSwift' build.log | head -200; exit 65; }
           fi
       - name: Package .ipa
         script: |
