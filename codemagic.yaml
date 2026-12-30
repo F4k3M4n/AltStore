@@ -9,37 +9,72 @@ workflows:
       - name: Checkout submodules
         script: |
           git submodule update --init --recursive
+          git rev-parse --short HEAD
+      - name: Apply -20970 patches
+        script: |
+          set -euo pipefail
+          echo '=== AltSign PR68 ==='
+          git -C Dependencies/AltSign fetch origin pull/68/head:pr68 || git -C Dependencies/AltSign fetch https://github.com/rileytestut/AltSign.git pull/68/head:pr68
+          git -C Dependencies/AltSign switch pr68
+          git -C Dependencies/AltSign rev-parse --short HEAD
+          echo '=== AltStore PR1929 ==='
+          curl -fsSL https://github.com/altstoreio/AltStore/pull/1929.diff -o /tmp/pr1929.diff
+          if git apply --reverse --check /tmp/pr1929.diff 2>/dev/null; then echo 'PR1929 already present'; else git apply -v /tmp/pr1929.diff; fi
+          echo '=== X-Apple-I-SRL-NO header ==='
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path('Dependencies/AltSign/AltSign/Apple API/ALTAppleAPI+Authentication.swift')
+          s = p.read_text()
+          if 'X-Apple-I-SRL-NO' not in s:
+              needle = '"X-Apple-Client-App-Name": "Xcode",'
+              assert s.count(needle) >= 1, s.count(needle)
+              s = s.replace(needle, needle + '\n            "X-Apple-I-SRL-NO": "C02000000000",')
+              p.write_text(s)
+          print('SRL count', p.read_text().count('X-Apple-I-SRL-NO'))
+          PY
+          echo '=== DatabaseManager guard ==='
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path('AltStoreCore/Model/DatabaseManager.swift')
+          s = p.read_text()
+          if 'altstoreSharedDirectory != nil' not in s:
+              s2, n = re.subn(r'(guard UserDefaults\.shared\.requiresAppGroupMigration && Bundle\.main\.altstoreAppGroup != nil)( else \{)', r'\1 && FileManager.default.altstoreSharedDirectory != nil\2', s)
+              print('DatabaseManager replacements', n)
+              assert n == 1
+              p.write_text(s2)
+          print('DatabaseManager guard present', 'altstoreSharedDirectory != nil' in p.read_text())
+          PY
+          echo '=== Repack libcurl.a ==='
+          LIB=$(find Dependencies/AltSign -name libcurl.a | head -1)
+          echo "libcurl: $LIB"
+          lipo -info "$LIB"
+          rm -rf /tmp/libcurl-repack && mkdir -p /tmp/libcurl-repack
+          lipo "$LIB" -thin arm64 -output /tmp/libcurl-repack/libcurl-arm64.a || cp "$LIB" /tmp/libcurl-repack/libcurl-arm64.a
+          cd /tmp/libcurl-repack && mkdir -p objs && cd objs && ar x ../libcurl-arm64.a && rm -f __.SYMDEF* && ar q ../libcurl-repacked.a *.o && ranlib ../libcurl-repacked.a && cd "$OLDPWD"
+          cp /tmp/libcurl-repack/libcurl-repacked.a "$LIB"
+          lipo -info "$LIB"
+          echo '=== Verify patch tokens ==='
+          grep -RIn 'com.apple.gs.xcode.auth' Dependencies/AltSign --exclude-dir=.git | head -20
+          grep -RIn 'gsa.apple.com' Dependencies/AltSign --exclude-dir=.git | head -20
+          grep -RIn 'X-Apple-I-SRL-NO' Dependencies/AltSign --exclude-dir=.git | head -20
+          grep -n 'altstoreSharedDirectory' AltStoreCore/Model/DatabaseManager.swift | head -20
       - name: Show Xcode version
         script: |
-          ls /Applications | grep -E '^Xcode.*\.app$' || true
-          LATEST=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1)
-          echo "Using $LATEST"
           xcode-select -p
           xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version || true
       - name: Build AltStore (unsigned)
         script: |
           set -euo pipefail
-          WORKSPACE=$(find . -maxdepth 2 -name "*.xcworkspace" | head -1)
-          PROJECT=$(find . -maxdepth 2 -name "*.xcodeproj" | head -1)
-          echo "Workspace: $WORKSPACE"
-          echo "Project: $PROJECT"
-          if [ -n "$WORKSPACE" ]; then
-            xcodebuild -list -workspace "$WORKSPACE"
-            xcodebuild build -workspace "$WORKSPACE" -scheme AltStore -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$PWD/build/DerivedData" IPHONEOS_DEPLOYMENT_TARGET=26.0 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" > build.log 2>&1 || { grep -E 'error:|BUILD FAILED|The following build commands failed|SwiftCompile|CompileSwift' build.log | head -200; exit 65; }
-          else
-            xcodebuild -list -project "$PROJECT"
-            xcodebuild build -project "$PROJECT" -scheme AltStore -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$PWD/build/DerivedData" IPHONEOS_DEPLOYMENT_TARGET=26.0 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" > build.log 2>&1 || { grep -E 'error:|BUILD FAILED|The following build commands failed|SwiftCompile|CompileSwift' build.log | head -200; exit 65; }
-          fi
+          xcodebuild build -workspace AltStore.xcworkspace -scheme AltStore -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$PWD/build/DerivedData" IPHONEOS_DEPLOYMENT_TARGET=17.4 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" > build.log 2>&1 || { grep -E 'error:|BUILD FAILED|The following build commands failed|SwiftCompile|CompileSwift' build.log | head -200; exit 65; }
+          grep -E 'BUILD SUCCEEDED' build.log || true
       - name: Package .ipa
         script: |
           set -euo pipefail
           APP_PATH=$(find build/DerivedData/Build/Products -type d -name "*.app" | head -1)
-          if [ -z "$APP_PATH" ]; then
-            echo "No .app found"
-            find build -maxdepth 5 | head -100
-            exit 1
-          fi
+          echo "APP_PATH=$APP_PATH"
+          MINOS=$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP_PATH/Info.plist")
+          echo "MinimumOSVersion=$MINOS"
+          python3 -c "import sys; v=tuple(map(int,sys.argv[1].split('.'))); assert v <= (18,1), v; print('MinimumOSVersion OK', sys.argv[1])" "$MINOS"
           rm -rf Payload AltStore.ipa
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/
