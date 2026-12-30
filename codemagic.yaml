@@ -50,7 +50,7 @@ workflows:
           lipo -info "$LIB"
           rm -rf /tmp/libcurl-repack && mkdir -p /tmp/libcurl-repack
           lipo "$LIB" -thin arm64 -output /tmp/libcurl-repack/libcurl-arm64.a || cp "$LIB" /tmp/libcurl-repack/libcurl-arm64.a
-          cd /tmp/libcurl-repack && mkdir -p objs && cd objs && ar x ../libcurl-arm64.a && rm -f __.SYMDEF* && ar q ../libcurl-repacked.a *.o && ranlib ../libcurl-repacked.a && cd "$OLDPWD"
+          (cd /tmp/libcurl-repack && mkdir -p objs && cd objs && ar x ../libcurl-arm64.a && rm -f __.SYMDEF* && ar q ../libcurl-repacked.a *.o && ranlib ../libcurl-repacked.a)
           cp /tmp/libcurl-repack/libcurl-repacked.a "$LIB"
           lipo -info "$LIB"
           echo '=== Verify patch tokens ==='
