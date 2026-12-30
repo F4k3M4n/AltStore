@@ -45,7 +45,7 @@ workflows:
           print('DatabaseManager guard present', 'altstoreSharedDirectory != nil' in p.read_text())
           PY
           echo '=== Repack libcurl.a ==='
-          LIB=$(find Dependencies/AltSign -name libcurl.a | head -1)
+          git -C Dependencies/AltSign submodule update --init --recursive || true; find . -name '*curl*.a' | head -20; LIB=$(find . -name libcurl.a | head -1)
           echo "libcurl: $LIB"
           lipo -info "$LIB"
           rm -rf /tmp/libcurl-repack && mkdir -p /tmp/libcurl-repack
