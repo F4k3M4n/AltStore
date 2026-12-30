@@ -23,7 +23,7 @@ workflows:
           echo '=== X-Apple-I-SRL-NO header ==='
           python3 - <<'PY'
           import pathlib
-          p = pathlib.Path('Dependencies/AltSign/AltSign/Apple API/ALTAppleAPI+Authentication.swift')
+          p = next(pathlib.Path('Dependencies/AltSign').rglob('ALTAppleAPI+Authentication.swift'))
           s = p.read_text()
           if 'X-Apple-I-SRL-NO' not in s:
               needle = '"X-Apple-Client-App-Name": "Xcode",'
